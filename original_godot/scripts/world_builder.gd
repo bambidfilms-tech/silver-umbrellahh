@@ -428,7 +428,7 @@ func _process_anomaly(delta: float) -> void:
         # Close the application after the anomaly sequence.
         # This is a clean app exit (not a deliberate native crash), avoiding
         # corrupting save data or destabilizing the Android/OpenXR runtime.
-        get_tree().quit()
+        get_tree().reload_current_scene()
 
 func _process(delta: float) -> void:
     vfx_time += delta
