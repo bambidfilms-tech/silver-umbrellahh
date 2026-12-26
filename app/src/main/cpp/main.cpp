@@ -72,10 +72,12 @@ void android_main(android_app*app){
  XrActionCreateInfo ac{XR_TYPE_ACTION_CREATE_INFO};strcpy(ac.actionName,"hand");strcpy(ac.localizedActionName,"Hand");ac.actionType=XR_ACTION_TYPE_POSE_INPUT;ac.countSubactionPaths=2;ac.subactionPaths=hp;
  XrAction act;CHECK(xrCreateAction(set,&ac,&act));
  XrAction grip;ac.actionType=XR_ACTION_TYPE_FLOAT_INPUT;strcpy(ac.actionName,"grip");strcpy(ac.localizedActionName,"Grip");CHECK(xrCreateAction(set,&ac,&grip));
+ XrAction move;ac.actionType=XR_ACTION_TYPE_VECTOR2F_INPUT;strcpy(ac.actionName,"move");strcpy(ac.localizedActionName,"Move");CHECK(xrCreateAction(set,&ac,&move));
  XrPath sq[2];xrStringToPath(inst,"/user/hand/left/input/squeeze/value",&sq[0]);xrStringToPath(inst,"/user/hand/right/input/squeeze/value",&sq[1]);
- XrActionSuggestedBinding sb[4]={{act,gp[0]},{act,gp[1]},{grip,sq[0]},{grip,sq[1]}};
+ XrPath stick;xrStringToPath(inst,"/user/hand/left/input/thumbstick",&stick);
+ XrActionSuggestedBinding sb[5]={{act,gp[0]},{act,gp[1]},{grip,sq[0]},{grip,sq[1]},{move,stick}};
  xrStringToPath(inst,"/interaction_profiles/oculus/touch_controller",&prof);
- XrInteractionProfileSuggestedBinding ps{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};ps.interactionProfile=prof;ps.countSuggestedBindings=4;ps.suggestedBindings=sb;
+ XrInteractionProfileSuggestedBinding ps{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};ps.interactionProfile=prof;ps.countSuggestedBindings=5;ps.suggestedBindings=sb;
  CHECK(xrSuggestInteractionProfileBindings(inst,&ps));
  XrSessionActionSetsAttachInfo at{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};at.countActionSets=1;at.actionSets=&set;CHECK(xrAttachSessionActionSets(ses,&at));
  XrSpace hs[2];for(int i=0;i<2;i++){XrActionSpaceCreateInfo s{XR_TYPE_ACTION_SPACE_CREATE_INFO};s.action=act;s.subactionPath=hp[i];s.poseInActionSpace.orientation.w=1;CHECK(xrCreateActionSpace(ses,&s,&hs[i]));}
@@ -120,7 +122,7 @@ void android_main(android_app*app){
  for(auto&m:ms)if(isIntro(m.group)||m.group==5)upload(m);
 
  Extra ex;ex.init(app);
- bool playing=false,handOk[2]={},had[2]={};float t=0,prg=0,flash=0,rig[3]={0,.1f,25},vel[3]={},prev[2][3]={},hand[2][3]={};XrTime last=0;
+ bool playing=false,handOk[2]={},had[2]={};float t=0,prg=0,flash=0,rig[3]={0,.1f,25},vel[3]={},prev[2][3]={},hand[2][3]={},moveYaw=0;XrTime last=0;
  if(ex.mode){rig[0]=0;rig[1]=0;rig[2]=4;}
  while(!app->destroyRequested){
   int ev;android_poll_source*src;
@@ -139,6 +141,9 @@ void android_main(android_app*app){
   if(fs.shouldRender){
    float dt=last?std::min((fs.predictedDisplayTime-last)*1e-9f,.05f):.013f;last=fs.predictedDisplayTime;if(dt<=0)dt=.001f;t+=dt;
    XrActiveActionSet aa{set,XR_NULL_PATH};XrActionsSyncInfo sy{XR_TYPE_ACTIONS_SYNC_INFO};sy.countActiveActionSets=1;sy.activeActionSets=&aa;xrSyncActions(ses,&sy);
+  XrViewLocateInfo vl{XR_TYPE_VIEW_LOCATE_INFO};vl.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;vl.displayTime=fs.predictedDisplayTime;vl.space=local;
+  XrViewState vs{XR_TYPE_VIEW_STATE};XrView views[2]={{XR_TYPE_VIEW},{XR_TYPE_VIEW}};CHECK(xrLocateViews(ses,&vl,&vs,2,&nv,views));
+  XrQuaternionf head=views[0].pose.orientation;moveYaw=atan2f(2*(head.x*head.z+head.w*head.y),1-2*(head.x*head.x+head.y*head.y));
    for(int i=0;i<2;i++){XrSpaceLocation l{XR_TYPE_SPACE_LOCATION};handOk[i]=XR_SUCCEEDED(xrLocateSpace(hs[i],local,fs.predictedDisplayTime,&l))&&(l.locationFlags&XR_SPACE_LOCATION_POSITION_VALID_BIT);
     if(handOk[i]){hand[i][0]=l.pose.position.x;hand[i][1]=l.pose.position.y;hand[i][2]=l.pose.position.z;}}
    if(!playing){
@@ -153,11 +158,12 @@ void android_main(android_app*app){
     if(held){vel[0]=mv[0]*1.5f/held;vel[2]=mv[1]*1.5f/held;}
     float sp=hypotf(vel[0],vel[2]);
     if(sp>0){float c=std::min(sp,4.f),k=c/sp;vel[0]*=k;vel[2]*=k;rig[0]+=vel[0]*dt;rig[2]+=vel[2]*dt;if(!held){float f=std::max(0.f,c-4.5f*dt)/c;vel[0]*=f;vel[2]*=f;}}
+    XrActionStateGetInfo mi{XR_TYPE_ACTION_STATE_GET_INFO};mi.action=move;mi.subactionPath=hp[0];XrActionStateVector2f stickState{XR_TYPE_ACTION_STATE_VECTOR2F};xrGetActionStateVector2f(ses,&mi,&stickState);
+    float sx=stickState.currentState.x,sy=stickState.currentState.y,mag=hypotf(sx,sy);
+    if(stickState.isActive&&mag>.15f){if(mag>1){sx/=mag;sy/=mag;}float c=cosf(moveYaw),s=sinf(moveYaw);rig[0]+=(sx*c+sy*s)*2.8f*dt;rig[2]+=(sx*s-sy*c)*2.8f*dt;}
     rig[0]=std::max(-115.f,std::min(115.f,rig[0]));rig[2]=std::max(-115.f,std::min(115.f,rig[2]));
    }
    float base[3]={playing?rig[0]:0,(playing?rig[1]:0)+1.65f,playing?rig[2]:0};
-   XrViewLocateInfo vl{XR_TYPE_VIEW_LOCATE_INFO};vl.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;vl.displayTime=fs.predictedDisplayTime;vl.space=local;
-   XrViewState vs{XR_TYPE_VIEW_STATE};XrView views[2]={{XR_TYPE_VIEW},{XR_TYPE_VIEW}};CHECK(xrLocateViews(ses,&vl,&vs,2,&nv,views));
    if(playing)ex.update(dt,ses,views,base,hand,handOk,had,rig,flash);
    if(vs.viewStateFlags&XR_VIEW_STATE_ORIENTATION_VALID_BIT){drawn=true;
     for(int i=0;i<2;i++){Eye&ey=eye[i];uint32_t idx;CHECK(xrAcquireSwapchainImage(ey.sc,nullptr,&idx));
@@ -175,8 +181,9 @@ void android_main(android_app*app){
       if(m.group==2){float k=std::min(1.f,std::max(0.f,(prg-m.p[9])/.65f));k=k*k*(3-2*k);float q=1-k;
        draw(tr(m.p[3]+(m.p[0]-m.p[3])*k,m.p[4]+(m.p[1]-m.p[4])*k+sinf(t*3+m.p[9]*20)*.04f*q,m.p[5]+(m.p[2]-m.p[5])*k)*rot(0,m.p[6]*q)*rot(1,m.p[7]*q)*rot(2,m.p[8]*q));}
       else if(m.group==3){M s=ident();s.m[0]=std::max(prg,.001f);draw(tr(-.6f,.86f,-1.995f)*s);}
-      else if(m.group==4){XrQuaternionf q=views[0].pose.orientation;float yaw=atan2f(2*(q.x*q.z+q.w*q.y),1-2*(q.x*q.x+q.y*q.y));
-       draw(tr(base[0]+(views[0].pose.position.x+views[1].pose.position.x)/2,base[1]+ep.y,base[2]+(views[0].pose.position.z+views[1].pose.position.z)/2)*rot(1,yaw));}
+      else if(m.group==4){
+       draw(tr(base[0]+(views[0].pose.position.x+views[1].pose.position.x)/2,base[1]+ep.y,base[2]+(views[0].pose.position.z+views[1].pose.position.z)/2)*rot(1,moveYaw));
+       for(auto&q:ex.net.peers)if(q.age<1&&q.p.mode==(uint32_t)ex.mode)draw(tr(q.p.head[0],q.p.head[1],q.p.head[2])*rot(1,q.p.yaw));}
       else if(m.group==5){for(int h=0;h<2;h++)if(handOk[h])draw(tr(base[0]+hand[h][0],base[1]+hand[h][1],base[2]+hand[h][2]));}
       else if(m.group==6)draw(tr(0,sinf(t*.2f)*.4f,0));
       else draw(ident());

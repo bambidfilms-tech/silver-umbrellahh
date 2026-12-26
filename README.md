@@ -7,7 +7,7 @@ This update focuses on the oversized manor, clean green forest environment, boot
 **This is source code, not an installable APK.** Build and test with the matching Godot Android export templates and a supported OpenXR headset.
 
 ## Quest (native) controls
-Hold a grip button and pull your hand to move; release to glide to a stop.
+Push the left thumbstick to walk relative to where you are looking. You can also hold a grip button and pull your hand to move; release to glide to a stop. The supplied pink chimp model is used for your character and for nearby multiplayer players.
 
 ## Secret map
 Find the black door in a far forest corner; reopen the app after it closes. Touch the red bathroom button. In the void, hold both grips inside a pair of eyes and pull apart.

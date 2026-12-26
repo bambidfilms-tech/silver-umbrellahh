@@ -19,7 +19,7 @@ static Obj make(const std::vector<V>&o,GLuint tex){Obj m;m.tex=tex;m.n=(int)o.si
  for(int a=0;a<3;a++){glEnableVertexAttribArray(a);glVertexAttribPointer(a,sz[a],GL_FLOAT,GL_FALSE,32,(void*)(intptr_t)of[a]);}return m;}
 struct Extra{
  int mode=0,target=-1;bool dead[3]={},asked=false;float leave=0,hx=0,hz=0,vx=0,vz=0,px=0,pz=4;std::string flag;
- Net net;uint32_t victim=0;float ripTime=0,black=0;Obj body,paw,door,room,fridge,morse,posters,eye,red,dot,mission;
+ Net net;uint32_t victim=0;float ripTime=0,black=0;Obj paw,door,room,fridge,morse,posters,eye,red,dot,mission;
  void init(android_app*app){
   flag=std::string(app->activity->internalDataPath)+"/kicked";if(FILE*f=fopen(flag.c_str(),"r")){mode=1;fclose(f);}
   AAsset*a=AAssetManager_open(app->activity->assetManager,"text.bin",AASSET_MODE_BUFFER);if(!a)abort();
@@ -28,8 +28,6 @@ struct Extra{
    glBindTexture(GL_TEXTURE_2D,tx[i]);glTexImage2D(GL_TEXTURE_2D,0,GL_SRGB8_ALPHA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,d);glGenerateMipmap(GL_TEXTURE_2D);}
   AAsset_close(a);
   net.init();std::vector<V>o,q;
-  box(o,0,0,0,.28f,.26f,.26f,.55f,.12f,.28f);box(o,0,-.42f,0,.36f,.5f,.22f,.5f,.1f,.25f);box(o,0,-.03f,-.135f,.2f,.16f,.02f,.7f,.4f,.4f);
-  for(float s:{-.06f,.06f})box(o,s,.02f,-.15f,.035f,.05f,.01f,0,0,0);for(float s:{-.17f,.17f})box(o,s,.02f,0,.07f,.11f,.06f,.7f,.4f,.4f);body=make(o,tx[0]);o.clear();
   box(o,0,0,0,.09f,.09f,.09f,.7f,.4f,.4f);paw=make(o,tx[0]);o.clear();
   box(o,95,2.3f,-95,2.3f,4.4f,.2f,.002f,.001f,.003f);for(float s:{-1.3f,1.3f})box(o,95+s,2.4f,-95,.3f,4.8f,.35f,.33f,.12f,.21f);box(o,95,4.7f,-95,2.9f,.3f,.35f,.33f,.12f,.21f);door=make(o,tx[0]);o.clear();
   box(o,2,-.1f,0,18,.2f,14,.12f,.04f,.07f);
@@ -80,7 +78,7 @@ struct Extra{
   for(auto&q:net.peers){if(q.age>=1||(int)q.p.mode!=mode)continue;const float*e=q.p.head;
    if(mode==2){M m=tr(e[0],e[1],e[2])*rot(1,atan2f(hx-e[0],hz-e[2])),talk=ident();talk.m[5]=1-.3f*fabsf(sinf(t*9));
     for(float s:{-.22f,.22f}){d(eye,m*tr(s,0,0)*talk);d(dot,m*tr(s,0,0));}}
-   else{d(body,tr(e[0],e[1],e[2])*rot(1,q.p.yaw));for(int i=0;i<2;i++)d(paw,tr(q.p.hand[i][0],q.p.hand[i][1],q.p.hand[i][2]));}}
+   else{for(int i=0;i<2;i++)d(paw,tr(q.p.hand[i][0],q.p.hand[i][1],q.p.hand[i][2]));}}
   if(mode==0){d(door,ident());return;}
   if(mode==1){d(room,ident());d(posters,ident());d(fridge,ident());d(morse,ident());
    const float e[][3]={{-5,2.3f,-6},{5,1.2f,-5},{-6,1.6f,4},{0,2.8f,-6},{5.5f,2.5f,5}};
