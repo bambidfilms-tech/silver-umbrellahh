@@ -19,7 +19,7 @@ static Obj make(const std::vector<V>&o,GLuint tex){Obj m;m.tex=tex;m.n=(int)o.si
  for(int a=0;a<3;a++){glEnableVertexAttribArray(a);glVertexAttribPointer(a,sz[a],GL_FLOAT,GL_FALSE,32,(void*)(intptr_t)of[a]);}return m;}
 struct Extra{
  int mode=0,target=-1;bool dead[3]={},asked=false;float leave=0,hx=0,hz=0,vx=0,vz=0,px=0,pz=4;std::string flag;
- Net net;uint32_t victim=0;float ripTime=0,black=0;Obj paw,door,room,fridge,morse,posters,eye,red,dot,mission;
+ Net net;uint32_t victim=0;float ripTime=0,black=0;Obj paw,door,room,fridge,morse,posters,eye,red,dot,mission,confetti[8];
  void init(android_app*app){
   flag=std::string(app->activity->internalDataPath)+"/kicked";if(FILE*f=fopen(flag.c_str(),"r")){mode=1;fclose(f);}
   AAsset*a=AAssetManager_open(app->activity->assetManager,"text.bin",AASSET_MODE_BUFFER);if(!a)abort();
@@ -43,6 +43,8 @@ struct Extra{
   disc(o,.17f,.22f,0,.6f,0,0);disc(o,.09f,.13f,.004f,.05f,0,0);red=make(o,tx[0]);o.clear();
   disc(o,.018f,.018f,.008f,.7f,.7f,.7f);dot=make(o,tx[0]);o.clear();
   card(o,0,2.5f,-3.5f,3,.75f,.35f,0,0);mission=make(o,tx[3]);
+  const float palette[8][3]={{1,.36f,.57f},{1,.78f,.28f},{.36f,.84f,1},{.73f,.48f,1},{.45f,.95f,.63f},{1,.55f,.28f},{1,.86f,.91f},{.53f,.69f,1}};
+  for(int i=0;i<8;i++){card(q,0,0,0,.16f,.09f,palette[i][0],palette[i][1],palette[i][2]);confetti[i]=make(q,tx[0]);q.clear();}
  }
  void toVoid(float*rig,float&flash){mode=2;rig[0]-=hx;rig[2]-=hz;rig[0]+=((int)(net.id/2%5)-2)*.8f;vx=rig[0];vz=rig[2];flash=1;}
  void update(float dt,XrSession ses,const XrView*v,const float*base,float hand[2][3],const bool*ok,const bool*grip,float*rig,float&flash){
@@ -90,5 +92,18 @@ struct Extra{
   for(int i=0;i<3;i++){M m=tr((i-1)*1.3f+j,1.5f,-2+(i==1?-.3f:.3f));
    M talk=ident();talk.m[5]=1-.3f*fabsf(sinf(t*9+i*2));
    for(float s:{-.22f,.22f}){if(dead[i])d(red,m*tr(s*3,-.25f,0)*rot(2,s*4));else{d(eye,m*tr(s,0,0)*talk);d(dot,m*tr(s,0,0));}}}
+ }
+ void draw_confetti(const M&vp,GLint um,float age,float yaw,const float*center){
+  auto d=[&](const Obj&o,const M&m){M mvp=vp*m;glUniformMatrix4fv(um,1,GL_FALSE,mvp.m);glBindTexture(GL_TEXTURE_2D,o.tex);glBindVertexArray(o.vao);glDrawArrays(GL_TRIANGLES,0,o.n);};
+  float c=cosf(yaw),s=sinf(yaw);
+  for(int i=0;i<72;i++){
+   float phase=i*2.39996f,delay=(i%12)*.018f,fall=std::max(0.f,age-delay);
+   float lx=sinf(phase+fall*2.7f)*(.45f+fall*.2f)+cosf(phase*.7f)*.22f;
+   float lz=-1.7f-(i%7)*.28f;
+   float x=lx*c+lz*s,z=-lx*s+lz*c;
+   M m=tr(center[0]+x,center[1]+2.2f+(i%6)*.22f-fall*(1.25f+(i%4)*.16f),center[2]+z)
+       *rot(1,yaw)*rot(2,phase+fall*(3.5f+(i%5)));
+   d(confetti[i%8],m);
+  }
  }
 };

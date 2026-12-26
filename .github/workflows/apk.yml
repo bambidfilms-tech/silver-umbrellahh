@@ -1,4 +1,4 @@
-name: Build APK
+name: Build APK and source ZIP
 on: [push, workflow_dispatch]
 jobs:
   apk:
@@ -10,5 +10,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
       - run: gradle assembleDebug
+      - name: Package source ZIP
+        run: |
+          mkdir -p dist
+          git archive --format=zip --prefix=KawaiiManor/ HEAD -o dist/KawaiiManor-source.zip
       - uses: actions/upload-artifact@v4
         with: { name: KawaiiManor-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KawaiiManor-source-zip
+          path: dist/KawaiiManor-source.zip

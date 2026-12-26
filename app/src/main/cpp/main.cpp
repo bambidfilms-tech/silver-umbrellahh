@@ -122,7 +122,7 @@ void android_main(android_app*app){
  for(auto&m:ms)if(isIntro(m.group)||m.group==5)upload(m);
 
  Extra ex;ex.init(app);
- bool playing=false,handOk[2]={},had[2]={};float t=0,prg=0,flash=0,rig[3]={0,.1f,25},vel[3]={},prev[2][3]={},hand[2][3]={},moveYaw=0;XrTime last=0;
+ bool playing=false,handOk[2]={},had[2]={};float t=0,prg=0,flash=0,confettiAge=0,rig[3]={0,.1f,25},vel[3]={},prev[2][3]={},hand[2][3]={},moveYaw=0;XrTime last=0;
  if(ex.mode){rig[0]=0;rig[1]=0;rig[2]=4;}
  while(!app->destroyRequested){
   int ev;android_poll_source*src;
@@ -148,9 +148,10 @@ void android_main(android_app*app){
     if(handOk[i]){hand[i][0]=l.pose.position.x;hand[i][1]=l.pose.position.y;hand[i][2]=l.pose.position.z;}}
    if(!playing){
     for(auto&m:ms)if(!m.vao){upload(m);break;}
-    float want=std::min((float)uploaded/nm,t/6);prg=std::min(want,prg+dt/3);
-    if(prg>=1){playing=true;flash=1;}
+    float want=std::min((float)uploaded/nm,std::min(1.f,t/5.2f));prg=std::min(want,prg+dt/2.4f);
+    if(prg>=1){playing=true;flash=1;confettiAge=.001f;}
    }else{
+    if(confettiAge>0){confettiAge+=dt;if(confettiAge>3.2f)confettiAge=0;}
     flash=std::max(0.f,flash-dt/1.2f);
     float mv[2]={};int held=0;
     for(int i=0;i<2;i++){XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};gi.action=grip;gi.subactionPath=hp[i];XrActionStateFloat g{XR_TYPE_ACTION_STATE_FLOAT};xrGetActionStateFloat(ses,&gi,&g);
@@ -180,7 +181,7 @@ void android_main(android_app*app){
       auto draw=[&](const M&model){M mvp=vp*model;glUniformMatrix4fv(um,1,GL_FALSE,mvp.m);glDrawArrays(GL_TRIANGLES,0,m.n);};
       if(m.group==2){float k=std::min(1.f,std::max(0.f,(prg-m.p[9])/.65f));k=k*k*(3-2*k);float q=1-k;
        draw(tr(m.p[3]+(m.p[0]-m.p[3])*k,m.p[4]+(m.p[1]-m.p[4])*k+sinf(t*3+m.p[9]*20)*.04f*q,m.p[5]+(m.p[2]-m.p[5])*k)*rot(0,m.p[6]*q)*rot(1,m.p[7]*q)*rot(2,m.p[8]*q));}
-      else if(m.group==3){M s=ident();s.m[0]=std::max(prg,.001f);draw(tr(-.6f,.86f,-1.995f)*s);}
+      else if(m.group==3){float reveal=prg*prg*(3-2*prg);M s=ident();s.m[0]=s.m[5]=s.m[10]=std::max(reveal,.001f);draw(tr(-.6f,.86f,-1.995f)*s);}
       else if(m.group==4){
        draw(tr(base[0]+(views[0].pose.position.x+views[1].pose.position.x)/2,base[1]+ep.y,base[2]+(views[0].pose.position.z+views[1].pose.position.z)/2)*rot(1,moveYaw));
        for(auto&q:ex.net.peers)if(q.age<1&&q.p.mode==(uint32_t)ex.mode)draw(tr(q.p.head[0],q.p.head[1],q.p.head[2])*rot(1,q.p.yaw));}
@@ -189,6 +190,7 @@ void android_main(android_app*app){
       else draw(ident());
      }
      if(playing&&ex.black<=0)ex.draw(vp,um,t);
+     if(confettiAge>0&&confettiAge<3.2f&&ex.black<=0){float center[3]={base[0]+ep.x,base[1]+ep.y,base[2]+ep.z};ex.draw_confetti(vp,um,confettiAge,moveYaw,center);}
      GLenum da=GL_DEPTH_ATTACHMENT;glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&da);
      CHECK(xrReleaseSwapchainImage(ey.sc,nullptr));
      pv[i].pose=views[i].pose;pv[i].fov=views[i].fov;pv[i].subImage.swapchain=ey.sc;pv[i].subImage.imageRect.extent={ey.w,ey.h};
