@@ -40,6 +40,6 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
           godot --headless --editor --path original_godot --import --quit
-          godot --headless --verbose --path original_godot --export-debug Android "$GITHUB_WORKSPACE/original_godot/build/KawaiiManor.apk"
+          godot --headless --verbose --path original_godot --export-debug --install-android-build-template Android "$GITHUB_WORKSPACE/original_godot/build/KawaiiManor.apk"
       - uses: actions/upload-artifact@v4
         with: { name: KawaiiManor-apk, path: original_godot/build/KawaiiManor.apk }
