@@ -233,7 +233,7 @@ func _build_giant_manor() -> void:
     # Repeated windows and pilasters make the scale legible.
     for side in [-1, 1]:
         for i in range(9):
-            var x := side * (4.0 + i * 5.5)
+            var x: float = float(side) * (4.0 + i * 5.5)
             for floor in range(3):
                 var y := 3.0 + floor * 6.0
                 _mesh_box(manor, "TallManorWindow", Vector3(2.8, 3.3, 0.22), Vector3(x, y, 17.22), glass)

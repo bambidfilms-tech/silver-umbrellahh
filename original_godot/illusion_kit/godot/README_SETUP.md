@@ -53,3 +53,5 @@ This kit implements client-local visual state and local-authority checks. It is 
 ## C++ extension
 
 The `cpp/` directory contains an optional Godot 4 GDExtension source project. It provides a native loop controller with the same local-authority rule. It is source code only; compile it against a matching `godot-cpp` checkout and your target platform's toolchain. The GDScript hallway remains usable without compiling the extension.
+
+After building the extension library, copy `pink_manor_illusion.gdextension.template` to `pink_manor_illusion.gdextension` and update its library paths. The template is kept inactive so projects can open and export without prebuilt native libraries.
