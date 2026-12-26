@@ -9,10 +9,22 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0 ndk;26.3.11579264 cmake;3.22.1'
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0 ndk;23.2.8568313'
           accept-android-sdk-licenses: true
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
-      - run: gradle --no-daemon assembleDebug
+      - name: Install Godot 4.3 and Android export templates
+        run: |
+          curl -fL --retry 3 -o /tmp/godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          curl -fL --retry 3 -o /tmp/godot-templates.tpz \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          unzip -q /tmp/godot.zip -d /tmp/godot-bin
+          sudo install -m 0755 /tmp/godot-bin/Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/godot-templates.tpz -d /tmp/godot-templates
+          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
+      - name: Export enhanced Godot project for Android
+        run: |
+          godot --headless --editor --path original_godot --import --quit
+          godot --headless --path original_godot --export-debug Android build/KawaiiManor.apk
       - uses: actions/upload-artifact@v4
-        with: { name: KawaiiManor-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+        with: { name: KawaiiManor-apk, path: original_godot/build/KawaiiManor.apk }
