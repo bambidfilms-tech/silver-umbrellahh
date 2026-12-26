@@ -21,7 +21,32 @@
 #include "game.h"
 #include "mirror.h"
 #include "network.h"
+#include "voice.h"
 #define CHECK(x) do{XrResult r_=(x);if(XR_FAILED(r_)){__android_log_print(ANDROID_LOG_ERROR,"manor","%s: %d",#x,(int)r_);abort();}}while(0)
+
+static constexpr float HIDEOUT_X=12.f,HIDEOUT_Z=26.f;
+static constexpr float HIDEOUT_ENTRY_X=8.6f,HIDEOUT_ENTRY_Z=26.f;
+static constexpr float HIDEOUT_BUTTON_X=10.72f,HIDEOUT_BUTTON_Z=26.58f;
+
+static bool microphonePermission(android_app* app,JNIEnv* env,bool request){
+ jclass activity=env->GetObjectClass(app->activity->clazz);
+ if(!activity){__android_log_print(ANDROID_LOG_ERROR,"manor","Could not access Android activity");return false;}
+ jmethodID check=env->GetMethodID(activity,"checkSelfPermission","(Ljava/lang/String;)I");
+ if(!check){__android_log_print(ANDROID_LOG_ERROR,"manor","Could not check microphone permission");env->DeleteLocalRef(activity);return false;}
+ jstring name=env->NewStringUTF("android.permission.RECORD_AUDIO");
+ jint granted=env->CallIntMethod(app->activity->clazz,check,name);
+ env->DeleteLocalRef(name);
+ if(env->ExceptionCheck()){__android_log_print(ANDROID_LOG_ERROR,"manor","Android microphone permission check failed");env->ExceptionClear();env->DeleteLocalRef(activity);return false;}
+ if(granted==0){env->DeleteLocalRef(activity);return true;}
+ if(request){
+  jmethodID ask=env->GetMethodID(activity,"requestMicrophonePermission","()V");
+  if(!ask){__android_log_print(ANDROID_LOG_ERROR,"manor","Could not request microphone permission");env->DeleteLocalRef(activity);return false;}
+  env->CallVoidMethod(app->activity->clazz,ask);
+  if(env->ExceptionCheck()){__android_log_print(ANDROID_LOG_ERROR,"manor","Android microphone permission request failed");env->ExceptionClear();env->DeleteLocalRef(activity);return false;}
+ }
+ env->DeleteLocalRef(activity);
+ return false;
+}
 
 struct M{float m[16];};
 static M operator*(const M&a,const M&b){M r{};for(int c=0;c<4;c++)for(int w=0;w<4;w++)for(int k=0;k<4;k++)r.m[c*4+w]+=a.m[k*4+w]*b.m[c*4+k];return r;}
@@ -154,25 +179,25 @@ void android_main(android_app*app){
  int nm;rd(&nm,4);std::vector<Mesh> ms(nm);
  for(auto&m:ms){rd(&m.tex,4);rd(&m.group,4);rd(&m.n,4);rd(m.p,40);m.data=p;m.vao=0;p+=(size_t)m.n*32;}
  int ntree;rd(&ntree,4);std::vector<V> trees(ntree);rd(trees.data(),ntree*12); // x, z, scale
- Mesh*by[17]={};for(auto&m:ms)by[m.group]=&m;
+ Mesh*by[32]={};for(auto&m:ms)if(m.group>=0&&m.group<32)by[m.group]=&m;
  int uploaded=0;
  auto upload=[&](Mesh&m){GLuint b;glGenVertexArrays(1,&m.vao);glBindVertexArray(m.vao);glGenBuffers(1,&b);glBindBuffer(GL_ARRAY_BUFFER,b);
   glBufferData(GL_ARRAY_BUFFER,(size_t)m.n*32,m.data,GL_STATIC_DRAW);
   const int size[3]={3,2,3},off[3]={0,12,20};for(int a=0;a<3;a++){glEnableVertexAttribArray(a);glVertexAttribPointer(a,size[a],GL_FLOAT,GL_FALSE,32,(void*)(intptr_t)off[a]);}uploaded++;};
  auto isIntro=[](int g){return g==0||g==2||g==3;};
- for(auto&m:ms)if(isIntro(m.group)||m.group==5)upload(m);
+ for(auto&m:ms)if(isIntro(m.group)||m.group==5||m.group==17||m.group==18)upload(m);
 
  bool playing=false,handOk[2]={},had[2]={},focused=false,turned=false,fading=false;
  float t=0,prg=0,flash=0,fade=0,yaw=0;V rig={0,0,25},stickV={},armV={},prev[2]={},hand[2]={};XrTime last=0;
  Illusion ill;Game game;V hud={0,1.6f,23};
- bool inVoid=false,camOn=false;float seq=-1,voidT=0,spd=0;V camPos={};std::vector<float> lines;int frame=0;
+ bool inVoid=false,inHideout=false,camOn=false,micPermissionGranted=false,voiceAttempted=false;bool savedHideout=false;V returnRig={};float returnYaw=0,nextMicCheck=0;float seq=-1,voidT=0,spd=0;V camPos={};std::vector<float> lines;int frame=0;
  GLuint lv,lb,camTex,camFbo,camDepth;glGenVertexArrays(1,&lv);glGenBuffers(1,&lb);glBindVertexArray(lv);glBindBuffer(GL_ARRAY_BUFFER,lb);
  for(int a=0;a<3;a++){glEnableVertexAttribArray(a);glVertexAttribPointer(a,a==1?2:3,GL_FLOAT,GL_FALSE,32,(void*)(intptr_t)(a==0?0:a==1?12:20));}glBindVertexArray(0);
  glGenTextures(1,&camTex);glBindTexture(GL_TEXTURE_2D,camTex);glTexImage2D(GL_TEXTURE_2D,0,GL_SRGB8_ALPHA8,512,288,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
  glGenRenderbuffers(1,&camDepth);glBindRenderbuffer(GL_RENDERBUFFER,camDepth);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,512,288);
  glGenFramebuffers(1,&camFbo);glBindFramebuffer(GL_FRAMEBUFFER,camFbo);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,camTex,0);glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,camDepth);
- tex.push_back(camTex);static Audio audio;audio.start();LanClient network;network.start();
+ tex.push_back(camTex);static Audio audio;audio.start();LanClient network;network.start();VoiceChat voice;
  while(!app->destroyRequested){
   int ev;android_poll_source*src;
   while(ALooper_pollOnce(running?0:50,nullptr,&ev,(void**)&src)>=0){if(src)src->process(app,src);if(app->destroyRequested)break;}
@@ -205,11 +230,14 @@ void android_main(android_app*app){
     if(prg>=1){playing=true;flash=1;}
    }else{
     flash=std::max(0.f,flash-dt/1.2f);
-    XrVector2f stick[2]={};float grip[2]={},trig[2]={};
+    XrVector2f stick[2]={};float grip[2]={},trig[2]={};bool triggerPressed=false;
     for(int i=0;i<2;i++){XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};gi.subactionPath=hp[i];
      XrActionStateVector2f v{XR_TYPE_ACTION_STATE_VECTOR2F};gi.action=stickA;if(XR_SUCCEEDED(xrGetActionStateVector2f(ses,&gi,&v))&&v.isActive)stick[i]=v.currentState;
      XrActionStateFloat f{XR_TYPE_ACTION_STATE_FLOAT};gi.action=gripA;if(XR_SUCCEEDED(xrGetActionStateFloat(ses,&gi,&f))&&f.isActive)grip[i]=f.currentState;
-     gi.action=trigA;f={XR_TYPE_ACTION_STATE_FLOAT};if(XR_SUCCEEDED(xrGetActionStateFloat(ses,&gi,&f))&&f.isActive)trig[i]=f.currentState;}
+     gi.action=trigA;f={XR_TYPE_ACTION_STATE_FLOAT};if(XR_SUCCEEDED(xrGetActionStateFloat(ses,&gi,&f))&&f.isActive){trig[i]=f.currentState;if(f.changedSinceLastSync&&f.currentState>.7f)triggerPressed=true;}}
+    XrActionStateGetInfo ci{XR_TYPE_ACTION_STATE_GET_INFO};ci.action=camA;XrActionStateBoolean cb{XR_TYPE_ACTION_STATE_BOOLEAN};
+    bool cameraPressed=XR_SUCCEEDED(xrGetActionStateBoolean(ses,&ci,&cb))&&cb.isActive&&cb.changedSinceLastSync&&cb.currentState;
+    bool keyPressed=cameraPressed||triggerPressed,hideoutInteraction=false;
     // right stick: 45 degree snap turn around your head
     if(!turned&&fabsf(stick[1].x)>.7f){V a=rotY(hl,yaw);yaw+=stick[1].x>0?-.7853982f:.7853982f;V b=rotY(hl,yaw);rig.x+=a.x-b.x;rig.z+=a.z-b.z;turned=true;}
     if(fabsf(stick[1].x)<.3f)turned=false;
@@ -231,11 +259,25 @@ void android_main(android_app*app){
     solid(ill.X,ill.Z);
     rig.x=std::min(110.f,std::max(-110.f,rig.x));if(rig.z<300)rig.z=std::min(110.f,std::max(-110.f,rig.z));
     // the door is now a shortcut near the hidden tree (it no longer closes the game)
-    if(!fading&&game.bows<5&&hypotf(rig.x+off.x-6,rig.z+off.z-17)<1.1f)fading=true;
+    if(!inHideout&&!fading&&game.bows<5&&hypotf(rig.x+off.x-6,rig.z+off.z-17)<1.1f)fading=true;
     if(fading){fade+=dt*2;if(fade>=1){fade=1;fading=false;yaw=0;rig={ill.X-hl.x,0,ill.Z+22-hl.z};stickV=armV=V{};}}
     else fade=std::max(0.f,fade-dt*1.5f);
     V me=rig+up+rotY(hl,yaw);
-    int ev=inVoid?0:game.update(me.x,me.y,me.z,look.x,look.y,look.z,trig[0]>.7f||trig[1]>.7f,hypotf(me.x-6,me.z-17)<1.5f,dt);
+    if(!inVoid&&!inHideout&&keyPressed&&hypotf(me.x-HIDEOUT_ENTRY_X,me.z-HIDEOUT_ENTRY_Z)<2.2f){
+     inHideout=true;hideoutInteraction=true;savedHideout=true;returnRig=rig;returnYaw=yaw;
+     rig={HIDEOUT_X-2.f-hl.x,2.42f,HIDEOUT_Z-hl.z};yaw=-1.5707963f;stickV=armV=V{};
+     micPermissionGranted=microphonePermission(app,env,true);nextMicCheck=t;
+    }else if(inHideout&&keyPressed&&hypotf(me.x-HIDEOUT_BUTTON_X,me.z-HIDEOUT_BUTTON_Z)<1.35f){
+     inHideout=false;hideoutInteraction=true;voice.stop();network.discardVoice();voiceAttempted=false;micPermissionGranted=false;
+     if(savedHideout){rig=returnRig;yaw=returnYaw;}stickV=armV=V{};
+    }
+    if(inHideout&&!voice.isActive()&&!voiceAttempted&&t>=nextMicCheck){
+     micPermissionGranted=microphonePermission(app,env,false);
+     if(micPermissionGranted){voiceAttempted=true;voice.start(&network);}
+     nextMicCheck=t+.5f;
+    }
+    me=rig+up+rotY(hl,yaw);
+    int ev=(inVoid||inHideout)?0:game.update(me.x,me.y,me.z,look.x,look.y,look.z,trig[0]>.7f||trig[1]>.7f,hypotf(me.x-6,me.z-17)<1.5f,dt);
     auto buzz=[&](float amp,float sec){for(int i=0;i<2;i++){XrHapticVibration v{XR_TYPE_HAPTIC_VIBRATION};v.duration=(XrDuration)(sec*1e9);v.frequency=XR_FREQUENCY_UNSPECIFIED;v.amplitude=amp;
      XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO};hi.action=buzzA;hi.subactionPath=hp[i];xrApplyHapticFeedback(ses,&hi,(XrHapticBaseHeader*)&v);}};
     if(ev&9){audio.chime=true;buzz(.5f,.15f);}
@@ -243,23 +285,25 @@ void android_main(android_app*app){
     if(ev&4){rig={-hl.x,0,25-hl.z};yaw=0;stickV=armV=V{};}
     audio.beat=focused&&game.state==Game::PLAY&&game.timer>8?std::max(0.f,1-game.dist/22):0.f;
     if(inVoid)audio.beat=.35f;
-    XrActionStateGetInfo ci{XR_TYPE_ACTION_STATE_GET_INFO};ci.action=camA;XrActionStateBoolean cb{XR_TYPE_ACTION_STATE_BOOLEAN};
-    if(XR_SUCCEEDED(xrGetActionStateBoolean(ses,&ci,&cb))&&cb.isActive&&cb.changedSinceLastSync&&cb.currentState){camOn=!camOn;camPos=me+fwd*1.8f+V{0,-.15f,0};}
+    if(cameraPressed&&!hideoutInteraction&&!inHideout){camOn=!camOn;camPos=me+fwd*1.8f+V{0,-.15f,0};}
     spd=len(stickV+armV);
     // the mirror: step close, it shatters, your view zooms while your reflection pulls away, then the void
-    if(!inVoid){float md=hypotf(me.x+7,me.z-19);
+    if(inVoid){voidT+=dt;if(voidT>40||(me.z<593.3f&&fabsf(me.x)<1.2f)){inVoid=false;rig={-hl.x,0,23-hl.z};yaw=0;flash=1;stickV=armV=V{};}}
+    else if(!inHideout){float md=hypotf(me.x+7,me.z-19);
      if(seq<0&&md<2.2f&&me.z>19){seq=0;audio.smash=true;buzz(.8f,.5f);}
      if(seq>=0){seq+=dt;if(md>4.5f)seq=-1;else if(seq>3){inVoid=true;voidT=0;seq=-1;rig={-hl.x,0,600-hl.z};yaw=0;stickV=armV=V{};flash=1;}}
-    }else{voidT+=dt;if(voidT>40||(me.z<593.3f&&fabsf(me.x)<1.2f)){inVoid=false;rig={-hl.x,0,23-hl.z};yaw=0;flash=1;stickV=armV=V{};}}
+    }
    }
    V base=playing?rig+up:up;float turn=playing?yaw:0;
    V head=base+rotY(hl,turn);
    V playerPos=base+rotY(hl,turn);
-   network.tick(t,playerPos.x,playerPos.y,playerPos.z,atan2f(-fwd.x,-fwd.z),playing);
+   network.tick(t,playerPos.x,playerPos.y,playerPos.z,atan2f(-fwd.x,-fwd.z),playing,inHideout?1:0);
    const std::vector<LanPlayer> remotePlayers=network.peers();
-   if(playing){ill.update(head.x,head.z,dt,t);
+   const bool networkConnected=network.isConnected();
+   if(playing&&!inHideout){ill.update(head.x,head.z,dt,t);
     audio.heat=focused?ill.heat:0;audio.glitch=focused?(seq>=0?1:ill.glitch):0;
     audio.pan=dot(right,norm(V{ill.X-head.x,0,ill.Z-head.z}));}
+   else if(inHideout){audio.heat=0;audio.glitch=0;audio.beat=0;}
    if(vs.viewStateFlags&XR_VIEW_STATE_ORIENTATION_VALID_BIT){drawn=true;
     hud=hud+(head+fwd*2-hud)*std::min(1.f,dt*4);
     cube8D(lines,t*.8f,.25f);glBindBuffer(GL_ARRAY_BUFFER,lb);glBufferData(GL_ARRAY_BUFFER,lines.size()*4,lines.data(),GL_STREAM_DRAW);
@@ -280,8 +324,8 @@ void android_main(android_app*app){
       for(float*a:{&f.angleLeft,&f.angleRight,&f.angleUp,&f.angleDown})*a=atanf(tanf(*a)/zm);
       vp=proj(f)*view(views[i].pose.orientation,ep.x,ep.y,ep.z)*rot(1,-turn)*tr(-base.x,-base.y,-base.z);}
      glUseProgram(prog);glUniformMatrix4fv(uvp,1,GL_FALSE,vp.m);glUniform3f(ueye,cam.x,cam.y,cam.z);glUniform3f(usky,sky.x,sky.y,sky.z);
-     float dk=playing&&!inVoid&&!rec?1:0;glUniform1f(uf,playing?(inVoid?.02f:.03f):0);glUniform1f(udark,dk);glUniform3f(ulook,look.x,look.y,look.z);glUniform1f(ufl,flash);glUniform1f(ufade,fade);
-     glUniform1f(uw,playing?ill.warp:0);glUniform1f(ug,playing?ill.glitch:0);glUniform1f(utm,ill.fxTime);
+     float dk=playing&&!inVoid&&!inHideout&&!rec?1:0;glUniform1f(uf,playing&&!inHideout?(inVoid?.02f:.03f):0);glUniform1f(udark,dk);glUniform3f(ulook,look.x,look.y,look.z);glUniform1f(ufl,flash);glUniform1f(ufade,fade);
+     glUniform1f(uw,playing&&!inHideout?ill.warp:0);glUniform1f(ug,playing&&!inHideout?ill.glitch:0);glUniform1f(utm,ill.fxTime);
      M pre=ident();auto draw=[&](Mesh&m,const M&model,float lit,V tint,int tx=-1){if(!m.vao)return;glBindTexture(GL_TEXTURE_2D,tex[tx<0?m.tex:tx]);glBindVertexArray(m.vao);
       glUniformMatrix4fv(um,1,GL_FALSE,(pre*model).m);glUniform1f(ulit,lit);glUniform3f(utint,tint.x,tint.y,tint.z);glDrawArrays(GL_TRIANGLES,0,m.n);};
      const V white={1,1,1};
@@ -289,7 +333,7 @@ void android_main(android_app*app){
      // your animated chimp: breathes, hops and leans as you move
      auto chimp=[&](V at,float a){float br=1+.03f*sinf(t*2.5f),bob=fabsf(sinf(t*8))*.06f*std::min(1.f,spd/3);
       for(auto&m:ms)if(m.group==14)draw(m,tr(at.x,at.y+bob,at.z)*rot(1,a)*rot(0,-std::min(.25f,spd*.03f))*scl(1,br,1),1,white);};
-      int P=nt-10;bool hunting=game.state==Game::PLAY&&!inVoid;
+      int panelStart=nt-4,P=panelStart-10;bool hunting=game.state==Game::PLAY&&!inVoid&&!inHideout;
       auto face=[&](V at){return atan2f(cam.x-at.x,cam.z-at.z);};
       V her={game.x,-.05f,game.z};
      for(auto&m:ms){
@@ -306,6 +350,13 @@ void android_main(android_app*app){
        if(hypotf(tree.x-cam.x,tree.y-cam.z)>100)continue;
        if(ill.reveal>.01f&&hypotf(tree.x-ill.X,tree.y-ill.Z)<22)photo(tree.x,tree.y,5.5f*tree.z*ill.reveal);
        else draw(*by[8],tr(tree.x,-.2f,tree.y)*rot(1,tree.x)*scl(tree.z,tree.z,tree.z),1,white);}
+      if(!inVoid){
+       M house=tr(HIDEOUT_X,0,HIDEOUT_Z);
+       draw(*by[17],house,1,white);draw(*by[18],house,1,white);
+       draw(*by[9],house*tr(-2.1f,3.38f,0)*rot(1,-1.5707963f)*scl(1.05f,.48f,1),0,white,P+10);
+       int screenTexture=inHideout?(voice.isActive()&&networkConnected?P+12:P+13):P+11;
+       draw(*by[9],house*tr(-1.355f,3.16f,.08f)*rot(1,-1.5707963f)*scl(.72f,.39f,1),0,white,screenTexture);
+      }
       if(ill.reveal>.01f)photo(ill.X,ill.Z,4.5f*ill.reveal);
       else{float k=1+.35f*sinf(t*2);draw(*by[8],tr(ill.X,-.2f,ill.Z)*scl(1.5f,1.5f,1.5f),1,{1+k,.8f,1+k});}
       draw(*by[10],tr(6,0,17),1,white);
@@ -355,9 +406,9 @@ void android_main(android_app*app){
        draw(*by[9],at*tr(0,.61f,0)*scl(.8f,-.45f,1),0,white,nt); // live screen (flipped upright)
        if(fmodf(t,1.2f)<.7f){V d=camPos+rotY({.12f,.075f,.1f},a);draw(*by[5],tr(d.x,d.y,d.z)*scl(.4f,.4f,.4f),0,{4,0,0});}}
       glUniform1f(udark,0);
-      if(ill.warp>.02f)Illusion::penteract(ill.fxTime,[&](const float*a,const float*b){V c={ill.X,4.5f,ill.Z};
+      if(!inHideout&&ill.warp>.02f)Illusion::penteract(ill.fxTime,[&](const float*a,const float*b){V c={ill.X,4.5f,ill.Z};
        draw(*by[12],seg(c+V{a[0],a[1],a[2]}*ill.warp,c+V{b[0],b[1],b[2]}*ill.warp,.035f),0,white);});
-      if(ill.glitch>.02f)for(int b=0;b<40;b++){float a=b*2.399f,r=1.5f+(b%7)*.7f,y=fmodf(ill.fxTime*(.5f+(b%5)*.2f)+b*.37f,5),k=ill.glitch*(2+b%4);
+      if(!inHideout&&ill.glitch>.02f)for(int b=0;b<40;b++){float a=b*2.399f,r=1.5f+(b%7)*.7f,y=fmodf(ill.fxTime*(.5f+(b%5)*.2f)+b*.37f,5),k=ill.glitch*(2+b%4);
        draw(*by[5],tr(ill.X+cosf(a)*r,y,ill.Z+sinf(a)*r)*scl(k,k,k),1,{.4f,1.5f,2});}
      }
      if(playing){
@@ -367,14 +418,14 @@ void android_main(android_app*app){
       if(hunting){eyes(her,face(her));
        for(int b=0;b<5;b++)if(!game.got[b])draw(*by[13],tr(Game::BX[b],1.3f+.15f*sinf(t*2+b),Game::BZ[b])*rot(1,t*1.5f),0,white);}
       glDisable(GL_DEPTH_TEST);
-      if(game.state==Game::DEAD&&game.timer<2.5f){
+      if(!inHideout&&game.state==Game::DEAD&&game.timer<2.5f){
        V at=head+fwd*.8f-right*.137f+V{(rand()%61-30)*.001f,-2.25f+(rand()%61-30)*.001f,0};float a=atan2f(-fwd.x,-fwd.z);
        draw(*by[9],tr(at.x,at.y,at.z)*rot(1,a)*scl(2.25f,3,1),0,white,P-1);eyes(at,a);}
       auto text=[&](int id,float y,float w){if(rec)return;V at={hud.x,hud.y+y,hud.z};draw(*by[9],tr(at.x,at.y,at.z)*rot(1,face(at))*scl(w,w*.375f,1),0,white,P+id);};
-      if(game.state==Game::TITLE)text(0,-.35f,1.7f);
+      if(!inHideout&&game.state==Game::TITLE)text(0,-.35f,1.7f);
       if(hunting){text(1+game.bows,-.75f,.8f);if(game.stare>1)text(7,.15f,1.2f);}
-      if(game.state==Game::DEAD&&game.timer>2.5f)text(8,-.3f,1.7f);
-      if(game.state==Game::WIN)text(9,-.3f,1.7f);
+      if(!inHideout&&game.state==Game::DEAD&&game.timer>2.5f)text(8,-.3f,1.7f);
+      if(!inHideout&&game.state==Game::WIN)text(9,-.3f,1.7f);
      }
      if(!rec){CHECK(xrReleaseSwapchainImage(ey.sc,nullptr));
      pv[i].pose=views[i].pose;pv[i].fov=views[i].fov;pv[i].subImage.swapchain=ey.sc;pv[i].subImage.imageRect.extent={ey.w,ey.h};}
@@ -386,6 +437,6 @@ void android_main(android_app*app){
   XrFrameEndInfo fe{XR_TYPE_FRAME_END_INFO};fe.displayTime=fs.predictedDisplayTime;fe.environmentBlendMode=XR_ENVIRONMENT_BLEND_MODE_OPAQUE;fe.layerCount=drawn?1:0;fe.layers=layers;
   CHECK(xrEndFrame(ses,&fe));
  }
- audio.stop();AAsset_close(asset);xrDestroySession(ses);xrDestroyInstance(inst);eglDestroyContext(dpy,ctx);eglDestroySurface(dpy,surf);
+ voice.stop();audio.stop();AAsset_close(asset);xrDestroySession(ses);xrDestroyInstance(inst);eglDestroyContext(dpy,ctx);eglDestroySurface(dpy,surf);
  running=quit=false;app->activity->vm->DetachCurrentThread();
 }

@@ -10,8 +10,16 @@ The APK is built from `app/`. `original_godot/` is the separate Godot prototype.
 For a shared room, put the computer and all headsets on the same Wi-Fi/LAN,
 then run `python server.py` on the computer. Allow inbound UDP port `2456`
 through its firewall. The game discovers that room automatically on startup;
-there is no IP address to enter. The server relays headset positions so players
-appear to one another. Hunt progress and the enemy remain local to each headset.
+there is no IP address to enter. Walk to the treehouse computer by the starting
+area and press A/X or either trigger to enter its casual room. Its always-on
+voice chat requests microphone permission when you enter. Hunt progress and the
+enemy remain local to each headset. Press a button near the computer's red
+button to leave and return to your previous location.
+
+The treehouse sign reads **МУЛЬТИПЛЕЕР И УБЕЖИЩЕ** ("Multiplayer and hideout").
+It is in the starting area; the computer shows room and microphone status.
+The computer joins on A/X or either controller trigger. At the red button,
+press A/X or a trigger to return.
 
 On Windows, an administrator can allow the server with:
 
@@ -20,7 +28,9 @@ New-NetFirewallRule -DisplayName "Kawaii Manor LAN" -Direction Inbound -Protocol
 ```
 
 Wi-Fi access-point client isolation must be disabled for headsets to reach the
-computer and each other.
+computer and each other. Voice is relayed only between players in the casual
+room and the headset requests microphone access on entry. Use a trusted local
+network; the relay does not encrypt voice packets.
 
 - **Mirror** (left of the start): walk up to it. It cracks, shatters and pulls you into the void; walk into the light to leave.
 - **Pink camera:** press A or X to place or remove it; its screen films you.
