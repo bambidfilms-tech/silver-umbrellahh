@@ -1,16 +1,18 @@
-# Kawaii Manor — Enhanced source package
+# Kawaii Manor 1.1
 
-Open `original_godot/project.godot` in Godot 4.3+.
+Build: push to GitHub (Actions > Build APK), or `gradle assembleDebug`.
+The APK is built from `app/`. `original_godot/` is the separate Godot prototype.
 
-This update focuses on the oversized manor, clean green forest environment, boot/menu UI, skinned player-avatar placement, and a basic LAN multiplayer prototype. See `original_godot/README.md` for setup and known limitations.
+## Controls
+- Left stick: walk. Hold left trigger: sprint.
+- Right stick: 45° turn.
+- Hold grip and pull your arm back (or reach down low): arm movement.
 
-**This is source code, not an installable APK.** Build and test with the matching Godot Android export templates and a supported OpenXR headset.
+## Secrets
+- The door by the start takes you near the hidden tree (it no longer closes the game).
+- Hidden tree: behind and left of the manor. Follow the clicking.
+- Far: clicks and faint screams. Closer: 5D warp. Closer still: bubbling glitch.
+  Right up to it: the glitch stops and the trees become the photo.
+- Walk 30 m away to reset.
 
-## Quest (native) controls
-Push the left thumbstick to walk relative to where you are looking. You can also hold a grip button and pull your hand to move; release to glide to a stop. The supplied pink chimp model is used for your character and for nearby multiplayer players.
-
-## Secret map
-Find the black door in a far forest corner; reopen the app after it closes. Touch the red bathroom button. In the void, hold both grips inside a pair of eyes and pull apart.
-
-## Multiplayer (same Wi-Fi, up to 8)
-Run `python server.py` on a computer (allow it through the firewall), then open the game on each headset. No IP entry needed.
+`tools/bake.py` rebuilt `scene.z` from the old one; only needed again if you change the photo (run it on the OLD scene.z).
